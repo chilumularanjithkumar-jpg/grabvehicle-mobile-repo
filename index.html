@@ -922,13 +922,18 @@ function T2(k){const e=I18N[k];return e?e[_LI[LANG]]||k:k}
 /* small vehicle icons of nearby free captains (rounded positions, no names) */
 const NEAR={objs:[],key:'',at:0};
 function nearClear(){NEAR.objs.forEach(o=>{try{MK.prov==='l'?o.remove():o.setMap(null)}catch(e){}const i=MK.objs.indexOf(o);if(i>=0)MK.objs.splice(i,1)});NEAR.objs=[]}
-async function nearCaps(pt){if(!pt||!MK.map||ME?.role!=='rider')return;const v=BOOK.v||'bike',key=v+'|'+(+pt.lat).toFixed(3)+'|'+(+pt.lng).toFixed(3);
+async function nearCaps(pt){if(!pt||!MK.map||ME?.role!=='rider')return;const v=(BOOK.v==='parcel'?'bike':BOOK.v)||'bike',key=v+'|'+(+pt.lat).toFixed(3)+'|'+(+pt.lng).toFixed(3);
  let list=NEAR.list;if(key!==NEAR.key||Date.now()-NEAR.at>20000){try{list=await rpc('gv_nearby_captains',{p_lat:+pt.lat,p_lng:+pt.lng,p_vtype:v},true)||[]}catch(e){list=[]}NEAR.key=key;NEAR.at=Date.now();NEAR.list=list}
  if(TAB!=='home'||!$('#bMap'))return;nearClear();const em={bike:'🏍️',auto:'🛺',cab:'🚗'};
  (list||[]).forEach(c=>{const t=c.v||'bike',lat=+c.lat,lng=+c.lng,hd=Math.round(((lat*1e4+lng*1e4)%1)*360+lat*7919)%360;let m;
   if(MK.prov==='l')m=L.marker([lat,lng],{icon:L.divIcon({className:'',html:`<div class="vtop car-ic">${vehSvg(t,hd)}</div>`,iconSize:[40,40],iconAnchor:[20,20]}),interactive:false,zIndexOffset:100}).addTo(MK.map);
   else m=new google.maps.Marker({map:MK.map,position:{lat,lng},clickable:false,zIndex:20,icon:vehIcon(t,hd)});
-  mapAdd(m);NEAR.objs.push(m)})}
+  mapAdd(m);NEAR.objs.push(m)});nearShow(pt,list,key)}
+/* the home map opens at street zoom (~500 m); if no vehicle is in view, zoom out once to show the nearest 3 with the pickup */
+function nearShow(pt,list,key){if(!list||!list.length||NEAR.fitKey===key||MK.two||ACTIVE)return;NEAR.fitKey=key;
+ try{const b=MK.map.getBounds();const inV=c=>MK.prov==='l'?b.contains([+c.lat,+c.lng]):b.contains({lat:+c.lat,lng:+c.lng});if(list.some(inV))return}catch(e){}
+ const near=list.map(c=>({c,d:distKm(+pt.lat,+pt.lng,+c.lat,+c.lng)})).sort((a,b)=>a.d-b.d).slice(0,3);
+ MK.progUntil=Date.now()+1500;mapFit([[+pt.lat,+pt.lng],...near.map(x=>[+x.c.lat,+x.c.lng])])}
 setInterval(()=>{if(TAB==='home'&&!ACTIVE&&ME?.role==='rider'&&$('#bMap')&&!document.hidden&&!$('#mpick'))nearCaps(BOOK.from||GEO.pos)},20000);
 /* keep listening to GPS for ~45 s after locating: the first fix is often from Wi-Fi/cell towers, later ones are satellite-accurate */
 function geoStop(){clearTimeout(GEO.wt);if(GEO.wid!=null){const g=geoPlugin();try{g?g.clearWatch({id:GEO.wid}):navigator.geolocation.clearWatch(GEO.wid)}catch(e){}}GEO.wid=null}
@@ -1533,7 +1538,7 @@ async function capHome(v,update){const h=await rpc('gv_captain_home',{},update);
   ${s.status!=='started'?`<button class="btn ghost block" style="margin-top:8px;color:var(--bad)" onclick="capCancel(${s.id},this)">Cancel ride</button>`:''}</div>`}
  const da=await docAlerts();if(update&&!$('#cBox'))return;
  const dab=da.map(a=>{const n=+a.days_left,l=label2(a.doc_type);return n<0?`<div class="card" style="background:#fdecec;border-color:#f5b5b5;padding:10px 12px">⛔ <b>Your ${l} has expired</b><div class="muted">Upload the renewed one to go online again.</div><button class="btn sm" style="margin-top:8px" onclick="go('docs')">Upload now</button></div>`:`<div class="card" style="background:var(--warn-soft);border-color:#f3d39a;padding:10px 12px">⚠️ <b>Your ${l} expires ${n===0?'today':'in '+n+' day'+(n===1?'':'s')}</b><div class="muted">Upload the renewed one so you can keep driving.</div><button class="btn sm ghost" style="margin-top:8px" onclick="go('docs')">Upload</button></div>`}).join('');
- const html=`${dab}<div class="card row"><div><b style="font-size:17px">${h.blocked?'Blocked':h.online?'You are online':'You are offline'}</b><div class="muted">${h.status!=='approved'?'Account '+h.status:h.blocked?`Wallet below ${inr0(h.floor)} — recharge to drive`:h.online?'<span id="cVis">Ride requests will appear here</span>':'Go online to receive requests'}</div></div><button class="switch ${h.online?'on':''}" id="onSw" aria-label="Online"></button></div>
+ const html=`${dab}<div class="card row"><div><b style="font-size:17px">${h.blocked?'Blocked':h.online?'You are online':'You are offline'}</b><div class="muted">${h.status!=='approved'?'Account '+h.status:h.blocked?`Wallet below ${inr0(h.floor)} — recharge to drive`:h.online&&h.needs_pass?'<span style="color:#B45309">⚠️ Online, but you won\'t get ride requests until you buy today\'s pass or switch to pay-per-ride</span>':h.online?'<span id="cVis">Ride requests will appear here</span>':'Go online to receive requests'}</div></div><button class="switch ${h.online?'on':''}" id="onSw" aria-label="Online"></button></div>
   <div id="cBox">${box}</div>
   ${h.blocked&&h.status==='approved'?`<button class="btn block" style="margin-bottom:10px" onclick="go('wallet')">Recharge wallet</button>`:''}
   ${h.needs_pass&&!h.blocked?`<div class="card" style="background:var(--warn-soft);border-color:#f3d39a"><b>Day pass needed</b><div class="muted">You're on the Day pass plan. Buy today's pass (${inr0(h.pass_fee)}, 0% commission) or switch to pay-per-ride.</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px"><button class="btn ghost sm" onclick="setPlan('per_ride',this)">Pay per ride</button><button class="btn green sm" onclick="buyPass(this)">Buy pass ${inr0(h.pass_fee)}</button></div></div>`:''}
@@ -1549,7 +1554,7 @@ async function capHome(v,update){const h=await rpc('gv_captain_home',{},update);
   if(s.status!=='requested'){trReset();CAPT.ride=s;await capNav(true)}
   clearInterval(CAPT.rt);if(s.service==='rental'&&s.status==='started')CAPT.rt=setInterval(()=>{const el=$('#cRent');if(!el||!CAPT.ride||CAPT.ride.id!==s.id){clearInterval(CAPT.rt);return}el.innerHTML=rentUsed(s)},30000)}else{CAPT.ride=null;mapFit([c])}
  if(!s||s.status==='requested')CAPT.ride=null
- capVis();$('#onSw').onclick=async e=>{const b=e.target;b.disabled=true;const p=h.online?null:(await getPos()||GEO.pos);if(!h.online&&!p){b.disabled=false;toast('Turn on location (GPS) so riders can see you, then go online',true);return}try{await rpc('gv_set_online',{p_online:!h.online,p_lat:p?.lat??null,p_lng:p?.lng??null});toast(h.online?'You are offline':'You are online');if(!h.online)batteryTip()}catch(x){}b.disabled=false;v._sig=null;capHome(v)}}
+ capVis();$('#onSw').onclick=async e=>{const b=e.target;b.disabled=true;const p=h.online?null:(await getPos()||GEO.pos);if(!h.online&&!p){b.disabled=false;toast('Turn on location (GPS) so riders can see you, then go online',true);return}try{await rpc('gv_set_online',{p_online:!h.online,p_lat:p?.lat??null,p_lng:p?.lng??null});CAPT.resumed=true;CAPT.okAt=h.online?0:Date.now();CAPT.last=0;CAPT.sent=null;if(p&&!h.online)GEO.pos=GEO.pos||p;toast(h.online?'You are offline':'You are online');if(!h.online)batteryTip()}catch(x){}b.disabled=false;v._sig=null;capHome(v)}}
 /* captain live tracking */
 async function capNav(fit){const s=CAPT.ride;if(!s||!MK.map||!$('#cMap'))return;const me=GEO.pos||(s.captain&&s.captain.lat?{lat:+s.captain.lat,lng:+s.captain.lng}:null);
  const key='cap'+s.id+s.status,to=s.status==='started'?s.drop:s.pickup;
@@ -1560,11 +1565,12 @@ async function capNav(fit){const s=CAPT.ride;if(!s||!MK.map||!$('#cMap'))return;
  const L=trLeft(key,me.lat,me.lng,to,s.vehicle_type),b=$('#cNav');if(b)b.innerHTML=`<div class="row"><span><b>${L.min} min</b> · ${L.km.toFixed(1)} km to ${s.status==='started'?'drop':'pickup'}</span><button class="btn sm ghost" onclick="voiceToggle(this)">${VOICE?'🔊 Voice on':'🔇 Voice off'}</button></div>`;
  voiceTick(key,me)}
 const CAPT={last:0,busy:false,sent:null,vt:'bike'};
-function capTrack(on){if(!on){clearInterval(LOCW);LOCW=null;geoStopCap();return}
- geoWatchCap();LOCW=setInterval(capSend,2000)}
+function capTrack(on){if(!on){clearInterval(LOCW);LOCW=null;geoStopCap();CAPT.okAt=0;return}
+ geoWatchCap();LOCW=setInterval(capSend,2000);CAPT.last=0;CAPT.sent=null;CAPT.okAt=0;
+ if(!CAPT.resumed){CAPT.resumed=true;toast('You are still online — riders can see you once GPS is on. Tap the switch to go offline.')}}
 /* send the captain's position: every 4 s on a trip, 15 s otherwise; native HTTP so it keeps working when another app (Google Maps) is in front */
 async function capSend(){const p=GEO.pos;if(!p||CAPT.sending||ME?.role!=='captain')return;const now=Date.now(),gap=CAPT.busy?4000:15000;
- if(now-CAPT.last<gap-200)return;if(CAPT.sent&&distKm(CAPT.sent.lat,CAPT.sent.lng,p.lat,p.lng)<0.005&&now-CAPT.last<60000)return;
+ if(now-CAPT.last<gap-200)return;if(CAPT.sent&&distKm(CAPT.sent.lat,CAPT.sent.lng,p.lat,p.lng)<0.005&&now-CAPT.last<30000)return;
  CAPT.last=now;CAPT.sent={lat:p.lat,lng:p.lng};CAPT.sending=true;try{await locPost(p.lat,p.lng)}catch(e){}finally{CAPT.sending=false}}
 async function locPost(lat,lng){let H=null;try{const C=window.Capacitor;if(isNative()&&C.isPluginAvailable('CapacitorHttp'))H=C.registerPlugin('CapacitorHttp')}catch(e){}
  let ses=null;try{ses=(await sb.auth.getSession()).data?.session;if(ses&&((ses.expires_at||0)*1000)-Date.now()<120000)ses=(await sb.auth.refreshSession()).data?.session||ses}catch(e){}
